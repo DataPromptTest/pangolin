@@ -38,7 +38,7 @@ import {
     buildBrowserGatewayConfig,
     buildBrowserGatewayResourcesMap
 } from "./browserGateway";
-import { buildWildcardTls } from "./certResolver";
+import { buildSiteResourceTls, buildWildcardTls } from "./certResolver";
 import { buildCustomHeadersMiddleware } from "./headersMiddleware";
 import {
     buildHttpLoadBalancerServers,
@@ -57,6 +57,7 @@ import {
     ruleValue
 } from "./rule";
 import { buildSiteResourceAliasCertPlaceholders } from "./siteResourceAlias";
+import { buildSiteResourceDomainMap } from "./siteResourceDomains";
 import { TargetWithSite } from "./types";
 import { sanitize, targetMapKey, validatePathRewriteConfig } from "./utils";
 import { localSiteTargetError } from "@server/lib/localSiteTargets";
@@ -299,7 +300,10 @@ export async function getTraefikConfig(
     const siteResourcesWithFullDomain = await db
         .select({
             siteResourceId: siteResources.siteResourceId,
-            fullDomain: siteResources.fullDomain
+            fullDomain: siteResources.fullDomain,
+            domainBaseDomain: domains.baseDomain,
+            domainCertResolver: domains.certResolver,
+            domainPreferWildcardCert: domains.preferWildcardCert
         })
         .from(siteResources)
         .innerJoin(
@@ -307,6 +311,7 @@ export async function getTraefikConfig(
             eq(siteResources.networkId, siteNetworks.networkId)
         )
         .innerJoin(sites, eq(siteNetworks.siteId, sites.siteId))
+        .leftJoin(domains, eq(siteResources.domainId, domains.domainId))
         .where(
             and(
                 eq(siteResources.enabled, true),
@@ -712,6 +717,10 @@ export async function getTraefikConfig(
             }
         }
 
+        const siteResourceDomains = buildSiteResourceDomainMap(
+            siteResourcesWithFullDomain
+        );
+
         buildSiteResourceAliasCertPlaceholders({
             config_output,
             siteResourcesWithFullDomain,
@@ -719,9 +728,9 @@ export async function getTraefikConfig(
             maintenancePageUiUrl,
             redirectHttpsMiddlewareName,
             resolveTls: (fullDomain) =>
-                buildWildcardTls({
+                buildSiteResourceTls({
                     fullDomain,
-                    hasSubdomain: true
+                    domain: siteResourceDomains.get(fullDomain)
                 })
         });
     }
