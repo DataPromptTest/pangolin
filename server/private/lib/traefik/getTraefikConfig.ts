@@ -52,7 +52,10 @@ import {
     buildBrowserGatewayConfig,
     buildBrowserGatewayResourcesMap
 } from "@server/lib/traefik/browserGateway";
-import { buildWildcardTls } from "@server/lib/traefik/certResolver";
+import {
+    buildSiteResourceTls,
+    buildWildcardTls
+} from "@server/lib/traefik/certResolver";
 import { buildCustomHeadersMiddleware } from "@server/lib/traefik/headersMiddleware";
 import {
     applyMtlsConfig,
@@ -77,6 +80,7 @@ import {
     ruleValue
 } from "@server/lib/traefik/rule";
 import { buildSiteResourceAliasCertPlaceholders } from "@server/lib/traefik/siteResourceAlias";
+import { buildSiteResourceDomainMap } from "@server/lib/traefik/siteResourceDomains";
 import { ResourceWithTargets } from "@server/lib/traefik/types";
 import {
     sanitize,
@@ -383,6 +387,9 @@ export async function getTraefikConfig(
         siteResourceId: number;
         fullDomain: string | null;
         mode: SiteResource["mode"];
+        domainBaseDomain: string | null;
+        domainCertResolver: string | null;
+        domainPreferWildcardCert: boolean | null;
     }[] = [];
     if (
         build == "enterprise" &&
@@ -394,7 +401,10 @@ export async function getTraefikConfig(
             .select({
                 siteResourceId: siteResources.siteResourceId,
                 fullDomain: siteResources.fullDomain,
-                mode: siteResources.mode
+                mode: siteResources.mode,
+                domainBaseDomain: domains.baseDomain,
+                domainCertResolver: domains.certResolver,
+                domainPreferWildcardCert: domains.preferWildcardCert
             })
             .from(siteResources)
             .innerJoin(
@@ -402,6 +412,7 @@ export async function getTraefikConfig(
                 eq(siteResources.networkId, siteNetworks.networkId)
             )
             .innerJoin(sites, eq(siteNetworks.siteId, sites.siteId))
+            .leftJoin(domains, eq(siteResources.domainId, domains.domainId))
             .where(
                 and(
                     eq(siteResources.enabled, true),
@@ -1070,6 +1081,10 @@ export async function getTraefikConfig(
             }
         }
 
+        const siteResourceDomains = buildSiteResourceDomainMap(
+            siteResourcesWithFullDomain
+        );
+
         buildSiteResourceAliasCertPlaceholders({
             config_output,
             siteResourcesWithFullDomain,
@@ -1078,12 +1093,11 @@ export async function getTraefikConfig(
             redirectHttpsMiddlewareName,
             resolveTls: (fullDomain) => {
                 if (!pangolinCertModeEnabled) {
-                    // siteResource aliases don't have a per-domain cert
-                    // resolver stored, so always fall back to the global
-                    // defaults.
-                    return buildWildcardTls({
+                    // Same tls block as a public resource on this host name and
+                    // domain; global defaults when there is no domain.
+                    return buildSiteResourceTls({
                         fullDomain,
-                        hasSubdomain: true
+                        domain: siteResourceDomains.get(fullDomain)
                     });
                 }
                 // pangolin-dns: only add route if we already have a valid cert
