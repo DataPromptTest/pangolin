@@ -59,3 +59,32 @@ export function buildWildcardTls(params: {
             : {})
     };
 }
+
+/**
+ * Build the Traefik `tls` block for a private (site) resource in HTTP mode
+ * with SSL. With a domain it is exactly what a public resource on the same
+ * host name and domain gets: the domain's certificate resolver and wildcard
+ * preference, and no wildcard of the parent for a resource on the domain's own
+ * name. Without a domain the global defaults apply.
+ */
+export function buildSiteResourceTls(params: {
+    fullDomain: string;
+    domain?: {
+        baseDomain: string | null;
+        certResolver: string | null;
+        preferWildcardCert: boolean | null;
+    } | null;
+}): ReturnType<typeof buildWildcardTls> {
+    const { fullDomain, domain } = params;
+
+    if (!domain) {
+        return buildWildcardTls({ fullDomain, hasSubdomain: true });
+    }
+
+    return buildWildcardTls({
+        fullDomain,
+        hasSubdomain: fullDomain !== domain.baseDomain,
+        domainCertResolver: domain.certResolver,
+        preferWildcardCert: domain.preferWildcardCert
+    });
+}
