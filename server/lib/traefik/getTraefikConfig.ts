@@ -38,7 +38,7 @@ import {
     buildBrowserGatewayConfig,
     buildBrowserGatewayResourcesMap
 } from "./browserGateway";
-import { buildWildcardTls } from "./certResolver";
+import { buildSiteResourceTls, buildWildcardTls } from "./certResolver";
 import { buildCustomHeadersMiddleware } from "./headersMiddleware";
 import {
     buildHttpLoadBalancerServers,
@@ -57,6 +57,7 @@ import {
     ruleValue
 } from "./rule";
 import { buildSiteResourceAliasCertPlaceholders } from "./siteResourceAlias";
+import { buildSiteResourceDomainMap } from "./siteResourceDomains";
 import { TargetWithSite } from "./types";
 import { sanitize, targetMapKey, validatePathRewriteConfig } from "./utils";
 import { localSiteTargetError } from "@server/lib/localSiteTargets";
@@ -299,9 +300,13 @@ export async function getTraefikConfig(
     const siteResourcesWithFullDomain = await db
         .select({
             siteResourceId: siteResources.siteResourceId,
-            fullDomain: siteResources.fullDomain
+            fullDomain: siteResources.fullDomain,
+            domainBaseDomain: domains.baseDomain,
+            domainCertResolver: domains.certResolver,
+            domainPreferWildcardCert: domains.preferWildcardCert
         })
         .from(siteResources)
+        .leftJoin(domains, eq(siteResources.domainId, domains.domainId))
         .innerJoin(
             siteNetworks,
             eq(siteResources.networkId, siteNetworks.networkId)
@@ -712,6 +717,9 @@ export async function getTraefikConfig(
             }
         }
 
+        const siteResourceDomainMap = buildSiteResourceDomainMap(
+            siteResourcesWithFullDomain
+        );
         buildSiteResourceAliasCertPlaceholders({
             config_output,
             siteResourcesWithFullDomain,
@@ -719,9 +727,9 @@ export async function getTraefikConfig(
             maintenancePageUiUrl,
             redirectHttpsMiddlewareName,
             resolveTls: (fullDomain) =>
-                buildWildcardTls({
+                buildSiteResourceTls({
                     fullDomain,
-                    hasSubdomain: true
+                    domain: siteResourceDomainMap.get(fullDomain)
                 })
         });
     }

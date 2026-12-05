@@ -59,3 +59,44 @@ export function buildWildcardTls(params: {
             : {})
     };
 }
+
+/**
+ * Domain settings a private (site) resource inherits from the domain that
+ * contains its host name. Mirrors the cert fields of a public resource.
+ */
+export type SiteResourceCertDomain = {
+    baseDomain: string;
+    certResolver?: string | null;
+    preferWildcardCert?: boolean | null;
+};
+
+/**
+ * Build the Traefik `tls` block for a private (site) resource HTTP router.
+ * When the resource has a domain it is treated exactly like a public resource
+ * on the same host name and domain: a resource on the domain's own base name
+ * gets a cert for that name, never a wildcard of its parent. Without a domain
+ * the global defaults apply.
+ */
+export function buildSiteResourceTls(params: {
+    fullDomain: string;
+    domain?: SiteResourceCertDomain | null;
+}): {
+    certResolver: string | undefined;
+    domains?: { main: string; sans?: string[] }[];
+} {
+    const { fullDomain, domain } = params;
+
+    if (!domain) {
+        return buildWildcardTls({
+            fullDomain,
+            hasSubdomain: true
+        });
+    }
+
+    return buildWildcardTls({
+        fullDomain,
+        hasSubdomain: fullDomain !== domain.baseDomain,
+        domainCertResolver: domain.certResolver,
+        preferWildcardCert: domain.preferWildcardCert
+    });
+}
